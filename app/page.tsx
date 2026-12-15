@@ -1,100 +1,126 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { CharacterReportCard } from '@/components/CharacterReportCard';
+import { CharanaviIntroAccordion } from '@/components/CharanaviIntroAccordion';
 import {
   ANIMALS,
-  conversionTable,
-  natureIcons,
-  getAnimalFromPersonality,
-  yearMonthTable,
+  calculate,
+  getDaysInMonth,
+  getFullProfile,
+  isValidDate,
+  type FullCharacterProfile,
 } from '@/lib/data';
 
-interface Result {
-  code: number;
-  nature: string;
-  personality: string;
-  animalName: string;
-  animalEmoji: string;
-  natureIcon: string;
+interface DiagnosisResult {
+  profile: FullCharacterProfile;
+  nickname: string;
+  birthDate?: { year: number; month: number; day: number };
 }
 
-export default function Home() {
-  const today = new Date();
+const SELECT_YEARS = Array.from({ length: 2026 - 1900 + 1 }, (_, i) => 2026 - i);
+const SELECT_MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+const selectStyle: React.CSSProperties = {
+  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238a8578' stroke-width='1.5' fill='none'/%3E%3C/svg%3E")`,
+  backgroundRepeat: 'no-repeat',
+  backgroundPosition: 'right 10px center',
+};
+
+function HomeContent() {
+  const searchParams = useSearchParams();
+
   const [year, setYear] = useState(1990);
-  const [month, setMonth] = useState(today.getMonth() + 1);
-  const [day, setDay] = useState(today.getDate());
+  const [month, setMonth] = useState(1);
+  const [day, setDay] = useState(1);
   const [nickname, setNickname] = useState('');
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<DiagnosisResult | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const years = Array.from({ length: 2017 - 1930 + 1 }, (_, i) => 1930 + i);
-  const months = Array.from({ length: 12 }, (_, i) => i + 1);
-  const days = Array.from({ length: 31 }, (_, i) => i + 1);
+  const maxDay = useMemo(() => getDaysInMonth(year, month), [year, month]);
+  const days = useMemo(() => Array.from({ length: maxDay }, (_, i) => i + 1), [maxDay]);
+
+  // 월/연도 변경 시 일자 자동 보정 (예: 3월 31일 -> 2월 선택 시 28/29일로 보정)
+  useEffect(() => {
+    if (day > maxDay) {
+      setDay(maxDay);
+    }
+  }, [day, maxDay]);
+
+  // 공유 링크 (?code=5&name=...)로 진입 시 해당 캐릭터 리포트 즉시 표시
+  useEffect(() => {
+    const codeParam = searchParams.get('code');
+    if (!codeParam) return;
+    const parsedCode = Number(codeParam);
+    const profile = getFullProfile(parsedCode);
+    if (!profile) return;
+
+    const sharedName = searchParams.get('name')?.trim() ?? '';
+    setResult({
+      profile,
+      nickname: sharedName,
+    });
+    setSaved(false);
+  }, [searchParams]);
 
   async function handleCalculate() {
     setError('');
     setSaved(false);
 
-    if (!nickname.trim()) {
+    const trimmedName = nickname.trim();
+    if (!trimmedName) {
       setError('닉네임을 입력해 주세요.');
       return;
     }
-    if (!yearMonthTable[year]) {
-      setError('지원하지 않는 연도입니다. (1930~2017)');
+    if (!isValidDate(year, month, day)) {
+      setError('유효하지 않은 생년월일입니다. 날짜를 다시 확인해 주세요.');
       return;
     }
 
-    const ymData = yearMonthTable[year];
-    const monthValue = ymData[month - 1];
-    let code = monthValue + day;
-    if (code > 60) code -= 60;
-    if (code === 0) code = 60;
+    const code = calculate(year, month, day);
+    if (!code) {
+      setError('지원하지 않는 연도입니다. (1900~2099)');
+      return;
+    }
 
-    const entry = conversionTable[code];
-    if (!entry) {
+    const profile = getFullProfile(code);
+    if (!profile) {
       setError('결과를 찾을 수 없습니다.');
       return;
     }
 
-    const { name: animalName, emoji: animalEmoji } = getAnimalFromPersonality(entry.personality);
+    // 결과 시점의 생년월일과 닉네임을 스냅샷으로 저장 (이후 입력 변경과 분리)
     setResult({
-      code,
-      nature: entry.nature,
-      personality: entry.personality,
-      animalName,
-      animalEmoji,
-      natureIcon: natureIcons[entry.nature] ?? '✨',
+      profile,
+      nickname: trimmedName,
+      birthDate: { year, month, day },
     });
 
     setLoading(true);
     try {
-      await fetch('/api/reading', {
+      const res = await fetch('/api/reading', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          nickname: nickname.trim(),
+          nickname: trimmedName,
           birth_year: year,
           birth_month: month,
           birth_day: day,
         }),
       });
-      setSaved(true);
+      if (res.ok) {
+        setSaved(true);
+      }
     } catch {
-      // 저장 실패해도 결과는 표시
+      // 저장 실패해도 리포트는 정상 표시
     } finally {
       setLoading(false);
     }
   }
-
-  const selectStyle: React.CSSProperties = {
-    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238a8578' stroke-width='1.5' fill='none'/%3E%3C/svg%3E")`,
-    backgroundRepeat: 'no-repeat',
-    backgroundPosition: 'right 10px center',
-    fontFamily: "'Noto Sans KR', sans-serif",
-  };
 
   return (
     <main className="min-h-screen bg-[#0a0a0f] text-[#e8e4dc] overflow-x-hidden">
@@ -106,49 +132,59 @@ export default function Home() {
         }}
       />
 
-      <div className="relative z-10 max-w-xl mx-auto px-5 py-10 pb-16">
+      <div className="relative z-10 max-w-2xl mx-auto px-5 py-10 pb-16">
         {/* Header */}
-        <header className="text-center mb-12">
-          <div className="flex justify-center gap-1.5 flex-wrap max-w-[420px] mx-auto mb-5">
-            {ANIMALS.map((a, i) => (
-              <div key={a.name} className="relative group flex flex-col items-center">
+        <header className="text-center mb-10">
+          <div className="flex justify-center gap-1.5 flex-wrap max-w-[440px] mx-auto mb-5">
+            {ANIMALS.map((a) => (
+              <Link
+                key={a.name}
+                href={`/guide#animal-${encodeURIComponent(a.name)}`}
+                className="relative group flex flex-col items-center"
+                title={`${a.name} 해설 보기`}
+              >
                 <div
-                  className="w-[52px] h-[52px] flex items-center justify-center text-[28px] rounded-full
+                  className="w-[48px] h-[48px] sm:w-[52px] sm:h-[52px] flex items-center justify-center text-[26px] sm:text-[28px] rounded-full
                     bg-[rgba(201,168,76,0.06)] border border-[rgba(201,168,76,0.12)]
-                    transition-all duration-300 cursor-default
-                    hover:scale-125 hover:bg-[rgba(201,168,76,0.15)] hover:border-[#c9a84c]"
-                  style={{ animationDelay: `${i * 0.06}s` }}
-                  title={a.name}
+                    transition-all duration-300
+                    hover:scale-115 hover:bg-[rgba(201,168,76,0.16)] hover:border-[#c9a84c]"
                 >
                   {a.emoji}
                 </div>
                 <span className="hidden group-hover:block absolute -bottom-5 text-[10px] text-[#e8d5a0] whitespace-nowrap">
                   {a.name}
                 </span>
-              </div>
+              </Link>
             ))}
           </div>
 
+          <p className="text-[11px] text-[#c9a84c]/80 tracking-[3px] uppercase mb-2">
+            60 Sexagenary · Character Navigation
+          </p>
           <h1
-            className="font-black text-[32px] text-[#c9a84c] tracking-[4px] mb-2"
-            style={{ fontFamily: "'Noto Serif KR', serif" }}
+            className="font-black text-[30px] sm:text-[34px] text-[#c9a84c] tracking-[4px] mb-2"
+            style={{ fontFamily: 'var(--font-serif), serif' }}
           >
             나의 캐러나비는?
           </h1>
+          <p className="text-xs sm:text-sm text-[#9e988c]">
+            양력 생년월일로 풀어내는 60가지 동물 캐릭터와 개성심리 리포트
+          </p>
           <div className="w-[60px] h-px bg-gradient-to-r from-transparent via-[#c9a84c] to-transparent mx-auto mt-6" />
         </header>
 
-        {/* Input */}
-        <section className="bg-[#12121a] border border-[#2a2a35] rounded-2xl px-7 py-9 mb-8">
-          {/* Nickname */}
+        {/* Input Form */}
+        <section className="bg-[#12121a] border border-[#2a2a35] rounded-2xl px-6 sm:px-7 py-8 mb-8">
           <div className="mb-6">
             <label
+              htmlFor="nickname-input"
               className="block text-center text-[#e8d5a0] text-base mb-3 tracking-wide"
-              style={{ fontFamily: "'Noto Serif KR', serif" }}
+              style={{ fontFamily: 'var(--font-serif), serif' }}
             >
               닉네임
             </label>
             <input
+              id="nickname-input"
               type="text"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
@@ -159,25 +195,26 @@ export default function Home() {
                 text-[#e8e4dc] text-center text-lg px-4 py-3 outline-none
                 placeholder-[#8a8578] focus:border-[#c9a84c]
                 transition-all duration-300"
-              style={{ fontFamily: "'Noto Sans KR', sans-serif" }}
             />
           </div>
 
-          {/* Date */}
           <label
-            className="block text-center text-[#e8d5a0] text-base mb-5 tracking-wide"
-            style={{ fontFamily: "'Noto Serif KR', serif" }}
+            className="block text-center text-[#e8d5a0] text-base mb-4 tracking-wide"
+            style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            생년월일을 선택하세요
+            생년월일을 선택하세요 <span className="text-xs text-[#8a8578]">(양력)</span>
           </label>
           <div className="flex gap-2.5 justify-center items-center flex-wrap">
-            {([
-              { value: year, options: years, unit: '년', onChange: setYear },
-              { value: month, options: months, unit: '월', onChange: setMonth },
-              { value: day, options: days, unit: '일', onChange: setDay },
-            ] as const).map(({ value, options, unit, onChange }, idx) => (
-              <div key={idx} className="flex items-center gap-1">
+            {(
+              [
+                { label: '연도', value: year, options: SELECT_YEARS, unit: '년', onChange: setYear },
+                { label: '월', value: month, options: SELECT_MONTHS, unit: '월', onChange: setMonth },
+                { label: '일', value: day, options: days, unit: '일', onChange: setDay },
+              ] as const
+            ).map(({ label, value, options, unit, onChange }) => (
+              <div key={label} className="flex items-center gap-1">
                 <select
+                  aria-label={label}
                   value={value}
                   onChange={(e) => onChange(Number(e.target.value))}
                   className="bg-[rgba(255,255,255,0.05)] border border-[#2a2a35] rounded-xl
@@ -197,86 +234,80 @@ export default function Home() {
           </div>
 
           <button
+            type="button"
             onClick={handleCalculate}
             disabled={loading}
-            className="block w-full mt-7 py-4 rounded-xl font-bold text-lg tracking-[3px]
+            className="block w-full mt-7 py-4 rounded-xl font-bold text-lg tracking-[3px] cursor-pointer
               bg-gradient-to-br from-[#c9a84c] to-[#a8872e] text-[#0a0a0f]
               transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_8px_30px_rgba(201,168,76,0.3)]
               active:translate-y-0 disabled:opacity-60 disabled:cursor-not-allowed"
-            style={{ fontFamily: "'Noto Serif KR', serif" }}
+            style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            {loading ? '저장 중…' : '내 캐러나비 확인하기'}
+            {loading ? '리포트 생성 중…' : '내 캐러나비 확인하기'}
           </button>
 
           {error && (
-            <p className="mt-4 text-center text-sm text-[#e8a0a0] bg-[rgba(200,60,60,0.1)] border border-[rgba(200,60,60,0.3)] rounded-xl px-4 py-4">
+            <p className="mt-4 text-center text-sm text-[#e8a0a0] bg-[rgba(200,60,60,0.1)] border border-[rgba(200,60,60,0.3)] rounded-xl px-4 py-3.5">
               {error}
             </p>
           )}
         </section>
 
-        {/* Result */}
+        {/* Full Character Report */}
         {result && (
-          <section className="relative bg-[#12121a] border border-[#c9a84c] rounded-2xl px-7 py-10 text-center overflow-hidden">
-            <div
-              className="absolute inset-0 pointer-events-none"
-              style={{ background: 'radial-gradient(circle at 50% 0%, rgba(201,168,76,0.08) 0%, transparent 60%)' }}
-            />
-
-            <div
-              className="text-[72px] font-black text-[#c9a84c] leading-none mb-2"
-              style={{ fontFamily: "'Noto Serif KR', serif", textShadow: '0 0 40px rgba(201,168,76,0.3)' }}
-            >
-              {result.code}
-            </div>
-            <div className="text-[13px] text-[#8a8578] tracking-[2px] mb-7">합산수</div>
-
-            <div className="inline-block bg-[rgba(201,168,76,0.08)] border border-[rgba(201,168,76,0.2)] rounded-xl px-5 py-3.5 mb-8">
-              <div className="text-xl font-bold text-[#e8d5a0]" style={{ fontFamily: "'Noto Serif KR', serif" }}>
-                {year}년 {month}월 {day}일
-              </div>
-              <div className="text-xs text-[#8a8578] mt-1 tracking-wide">생년월일</div>
-            </div>
-
-            <div className="text-[80px] leading-none mb-3">{result.animalEmoji}</div>
-            <div className="text-base mb-1.5">{result.natureIcon}</div>
-            <div
-              className="text-[22px] font-bold text-[#e8d5a0] mb-1"
-              style={{ fontFamily: "'Noto Serif KR', serif" }}
-            >
-              {result.nature}
-            </div>
-            <div
-              className="text-[28px] font-black text-[#c9a84c]"
-              style={{ fontFamily: "'Noto Serif KR', serif" }}
-            >
-              {result.personality}
-            </div>
-
-            {saved && (
-              <p className="mt-6 text-sm text-[#8a8578]">✓ 결과가 저장되었습니다</p>
-            )}
-          </section>
+          <CharacterReportCard
+            profile={result.profile}
+            nickname={result.nickname}
+            birthDate={result.birthDate}
+            saved={saved}
+            showShare
+          />
         )}
+
+        {/* Collapsible Intro & Calculation Guide */}
+        <CharanaviIntroAccordion />
 
         {/* Footer */}
         <footer className="text-center mt-12 text-[#8a8578] text-xs leading-loose tracking-wide">
-          <Link href="/stats" className="text-[#c9a84c] hover:underline">
-            📊 전체 통계 보기
-          </Link>
-          <br />
+          <div className="flex items-center justify-center gap-4 mb-2">
+            <Link href="/compatibility" className="text-[#c9a84c] hover:underline">
+              💫 궁합 보기
+            </Link>
+            <span>·</span>
+            <Link href="/guide" className="text-[#c9a84c] hover:underline">
+              📖 60캐릭터 도감
+            </Link>
+            <span>·</span>
+            <Link href="/stats" className="text-[#c9a84c] hover:underline">
+              📊 전체 통계
+            </Link>
+          </div>
           <a
             href="https://www.joongang.co.kr/article/21165695"
             target="_blank"
             rel="noopener noreferrer"
             className="border-b border-[rgba(138,133,120,0.3)] hover:text-[#e8d5a0] hover:border-[#e8d5a0] transition-colors"
           >
-            joongang.co.kr
+            참고: joongang.co.kr
           </a>
           <br />
           <span className="italic text-[rgba(138,133,120,0.6)] tracking-[1.5px]">vibed by nalm</span>
         </footer>
       </div>
     </main>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#0a0a0f] text-[#8a8578] flex items-center justify-center text-sm">
+          불러오는 중…
+        </main>
+      }
+    >
+      <HomeContent />
+    </Suspense>
   );
 }

@@ -30,6 +30,10 @@ type Database = {
 
 let _client: ReturnType<typeof createClient<Database>> | null = null;
 
+export function isSupabaseConfigured(): boolean {
+  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+}
+
 export function getSupabase() {
   if (!_client) {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
