@@ -17,6 +17,14 @@ import {
 export default function GuidePage() {
   const allProfiles = useMemo(() => getAllProfiles(), []);
 
+  const animalCounts = useMemo(() => {
+    const counts: Partial<Record<AnimalName, number>> = {};
+    for (const p of allProfiles) {
+      counts[p.animal.name] = (counts[p.animal.name] ?? 0) + 1;
+    }
+    return counts;
+  }, [allProfiles]);
+
   const [groupFilter, setGroupFilter] = useState<'all' | GroupId>('all');
   const [animalFilter, setAnimalFilter] = useState<'all' | AnimalName>('all');
   const [natureFilter, setNatureFilter] = useState<'all' | NatureName>('all');
@@ -83,6 +91,10 @@ export default function GuidePage() {
             양력 생년월일은 1번(甲子)부터 60번(癸亥)까지 매일 1씩 순환하는 60일 주기에 대응하며,
             본 앱은 기준일(1930년 1월 1일 = 48번 辛亥)로부터의 경과 일수를 정확히 계산해
             1900~2099년 모든 날짜를 오차 없이 산출합니다.
+          </p>
+          <p className="text-xs text-[#9e988c] leading-6 bg-[rgba(255,255,255,0.02)] border border-[#242430] rounded-xl px-4 py-3">
+            <span className="text-[#e8d5a0] font-semibold">✦ 왜 동물마다 세부 캐릭터가 4종 또는 6종인가요?</span>{' '}
+            60갑자에서는 양(陽) 천간은 양 지지와, 음(陰) 천간은 음 지지와만 결합하고, 12운성에서 토(戊·己)는 화(丙·丁)와 같은 규칙(화토동법)을 따릅니다. 그 결과 목·금 4천간에 속한 6개 동물(페가수스·치타·코끼리·사자·아기사슴·너구리)은 각 4종, 화·토·수 6천간에 속한 6개 동물(늑대·코알라·원숭이·호랑이·흑표범·양)은 각 6종으로 나뉘어 총 60캐릭터를 이룹니다.
           </p>
 
           <div className="grid sm:grid-cols-3 gap-3 pt-1">
@@ -169,7 +181,7 @@ export default function GuidePage() {
                       }}
                       className="text-[11px] text-[#c9a84c] hover:underline cursor-pointer"
                     >
-                      세부 5종 보기 →
+                      세부 {animalCounts[name] ?? 0}종 보기 →
                     </button>
                   </div>
 
