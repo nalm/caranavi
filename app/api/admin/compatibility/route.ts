@@ -18,8 +18,8 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const limitParam = Number(req.nextUrl.searchParams.get('limit') ?? '100');
-  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(1, Math.floor(limitParam)), 500) : 100;
+  const limitParam = Number(req.nextUrl.searchParams.get('limit') ?? '200');
+  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(1, Math.floor(limitParam)), 1000) : 200;
 
   const sb = getSupabaseAdmin();
   const [rowsRes, countRes] = await Promise.all([
@@ -47,4 +47,30 @@ export async function GET(req: NextRequest) {
     avgScore,
     items,
   });
+}
+
+export async function DELETE(req: NextRequest) {
+  const authed = await isAdminAuthenticated();
+  if (!authed) {
+    return NextResponse.json({ error: '관리자 인증이 필요합니다.' }, { status: 401 });
+  }
+
+  if (!isSupabaseAdminConfigured()) {
+    return NextResponse.json(
+      { error: 'SUPABASE_SERVICE_ROLE_KEY 환경변수가 설정되지 않았습니다.' },
+      { status: 503 },
+    );
+  }
+
+  const id = req.nextUrl.searchParams.get('id')?.trim();
+  if (!id) {
+    return NextResponse.json({ error: '삭제할 기록 ID가 필요합니다.' }, { status: 400 });
+  }
+
+  const { error } = await getSupabaseAdmin().from('compatibility_readings').delete().eq('id', id);
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ ok: true });
 }
