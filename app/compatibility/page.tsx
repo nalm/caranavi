@@ -157,19 +157,42 @@ export default function CompatibilityPage() {
     }
 
     const report = analyzeCompatibility(profileA, profileB);
+    const nameA = personA.nickname.trim() || '첫 번째 사람';
+    const nameB = personB.nickname.trim() || '두 번째 사람';
+
     setResult({
       personA: {
-        nickname: personA.nickname.trim() || '첫 번째 사람',
+        nickname: nameA,
         birthDate: `${personA.year}.${personA.month}.${personA.day}`,
         profile: profileA,
       },
       personB: {
-        nickname: personB.nickname.trim() || '두 번째 사람',
+        nickname: nameB,
         birthDate: `${personB.year}.${personB.month}.${personB.day}`,
         profile: profileB,
       },
       report,
     });
+
+    // 관리자 전용 DB에 궁합 결과 비동기 기록 (실패해도 결과 표시는 유지)
+    fetch('/api/compatibility', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        personA: {
+          nickname: nameA,
+          birth_year: personA.year,
+          birth_month: personA.month,
+          birth_day: personA.day,
+        },
+        personB: {
+          nickname: nameB,
+          birth_year: personB.year,
+          birth_month: personB.month,
+          birth_day: personB.day,
+        },
+      }),
+    }).catch(() => {});
   }
 
   return (
