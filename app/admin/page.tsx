@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { animalEmojiMap, natureIcons } from '@/lib/data';
+import { animalEmojiMap, getFullProfile, natureIcons } from '@/lib/data';
+import { analyzeCompatibility } from '@/lib/content/compatibility';
 import type { CompatibilityReading, Reading } from '@/lib/supabase';
 
 interface AdminReadingsResponse {
@@ -52,6 +53,8 @@ export default function AdminPage() {
   const [loadError, setLoadError] = useState('');
   const [loadingData, setLoadingData] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [expandedReadingId, setExpandedReadingId] = useState<string | null>(null);
+  const [expandedCompatId, setExpandedCompatId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
   const loadAllData = useCallback(async () => {
@@ -455,44 +458,91 @@ export default function AdminPage() {
                         hour: '2-digit',
                         minute: '2-digit',
                       });
+                      const isExpanded = expandedReadingId === row.id;
+                      const profile = isExpanded ? getFullProfile(row.result_code) : null;
                       return (
                         <li
                           key={row.id}
-                          className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-[rgba(255,255,255,0.015)]"
+                          className="p-4 hover:bg-[rgba(255,255,255,0.015)]"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <span className="text-2xl shrink-0">
-                              {animalEmojiMap[row.animal] ?? '✨'}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-baseline gap-2">
-                                <span className="text-sm font-bold text-[#e8d5a0]">
-                                  {row.nickname}
-                                </span>
-                                <span className="text-xs text-[#9e988c]">
-                                  {row.birth_year}.{row.birth_month}.{row.birth_day}
-                                </span>
-                                <span className="text-xs text-[#c9a84c] font-semibold">
-                                  #{row.result_code}
-                                </span>
+                          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="text-2xl shrink-0">
+                                {animalEmojiMap[row.animal] ?? '✨'}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-baseline gap-2">
+                                  <span className="text-sm font-bold text-[#e8d5a0]">
+                                    {row.nickname}
+                                  </span>
+                                  <span className="text-xs text-[#9e988c]">
+                                    {row.birth_year}.{row.birth_month}.{row.birth_day}
+                                  </span>
+                                  <span className="text-xs text-[#c9a84c] font-semibold">
+                                    #{row.result_code}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-[#b8b2a6] mt-0.5 truncate">
+                                  {natureIcons[row.nature] ?? '✨'} {row.nature} · {row.personality}
+                                </div>
                               </div>
-                              <div className="text-xs text-[#b8b2a6] mt-0.5 truncate">
-                                {natureIcons[row.nature] ?? '✨'} {row.nature} · {row.personality}
-                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 ml-auto">
+                              <span className="text-[11px] text-[#8a8578] mr-1">{dateStr}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedReadingId(isExpanded ? null : row.id)
+                                }
+                                className="px-2.5 py-1 rounded-lg text-[11px] text-[#e8d5a0] border border-[rgba(201,168,76,0.35)] bg-[rgba(201,168,76,0.1)] hover:bg-[rgba(201,168,76,0.2)] cursor-pointer"
+                              >
+                                {isExpanded ? '닫기' : '결과 보기'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteReading(row.id)}
+                                disabled={deletingId === row.id}
+                                className="px-2.5 py-1 rounded-lg text-[11px] text-[#e8a0a0]/80 border border-[rgba(200,60,60,0.28)] hover:bg-[rgba(200,60,60,0.12)] cursor-pointer disabled:opacity-40"
+                              >
+                                삭제
+                              </button>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0 ml-auto">
-                            <span className="text-[11px] text-[#8a8578]">{dateStr}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteReading(row.id)}
-                              disabled={deletingId === row.id}
-                              className="px-2.5 py-1 rounded-lg text-[11px] text-[#e8a0a0]/80 border border-[rgba(200,60,60,0.28)] hover:bg-[rgba(200,60,60,0.12)] cursor-pointer disabled:opacity-40"
-                            >
-                              삭제
-                            </button>
-                          </div>
+                          {isExpanded && profile && (
+                            <div className="mt-3.5 pt-3.5 border-t border-[#242430] space-y-3 text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="px-2.5 py-0.5 rounded-full bg-[rgba(201,168,76,0.12)] text-[#e8d5a0] border border-[rgba(201,168,76,0.28)]">
+                                  {profile.group.emoji} {profile.group.nameKo} ({profile.group.nameEn})
+                                </span>
+                                <span className="px-2.5 py-0.5 rounded-full bg-[rgba(255,255,255,0.04)] text-[#b8b2a6] border border-[#2a2a35]">
+                                  {profile.sexagenary.hanja}({profile.sexagenary.korean}) 일주 · {profile.animal.twelveStage}
+                                </span>
+                                {profile.interpretation.keywords.map((kw) => (
+                                  <span key={kw} className="text-[#c9a84c]">
+                                    #{kw}
+                                  </span>
+                                ))}
+                              </div>
+                              <p className="text-[#e8d5a0] font-medium">
+                                “{profile.interpretation.summary}”
+                              </p>
+                              <p className="text-[#c8c3b8] leading-6">
+                                {profile.interpretation.description}
+                              </p>
+                              <div className="grid sm:grid-cols-2 gap-2.5">
+                                <div className="rounded-lg bg-[rgba(255,255,255,0.02)] border border-[#262632] p-3">
+                                  <div className="text-[#e8a87c] font-semibold mb-1">✦ 유의할 포인트</div>
+                                  <p className="text-[#b8b2a6] leading-5">{profile.interpretation.caution}</p>
+                                </div>
+                                <div className="rounded-lg bg-[rgba(255,255,255,0.02)] border border-[#262632] p-3">
+                                  <div className="text-[#c9a84c] font-semibold mb-1">✦ 성장을 위한 조언</div>
+                                  <p className="text-[#b8b2a6] leading-5">{profile.interpretation.tip}</p>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </li>
                       );
                     })}
@@ -518,19 +568,34 @@ export default function AdminPage() {
                         hour: '2-digit',
                         minute: '2-digit',
                       });
+                      const isExpanded = expandedCompatId === row.id;
+                      const profileA = isExpanded ? getFullProfile(row.person_a_code) : null;
+                      const profileB = isExpanded ? getFullProfile(row.person_b_code) : null;
+                      const detailReport =
+                        profileA && profileB ? analyzeCompatibility(profileA, profileB) : null;
+
                       return (
                         <li key={row.id} className="p-4 sm:p-5 hover:bg-[rgba(255,255,255,0.015)]">
-                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                            <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[rgba(201,168,76,0.16)] text-[#c9a84c] border border-[rgba(201,168,76,0.35)]">
                                 {row.score}점
                               </span>
-                              <span className="text-xs text-[#e8d5a0] font-medium">
+                              <span className="text-xs text-[#e8d5a0] font-semibold">
                                 {row.grade}
                               </span>
                             </div>
-                            <div className="flex items-center gap-3">
-                              <span className="text-[11px] text-[#8a8578]">{dateStr}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-[#8a8578] mr-1">{dateStr}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedCompatId(isExpanded ? null : row.id)
+                                }
+                                className="px-2.5 py-1 rounded-lg text-[11px] text-[#e8d5a0] border border-[rgba(201,168,76,0.35)] bg-[rgba(201,168,76,0.1)] hover:bg-[rgba(201,168,76,0.2)] cursor-pointer"
+                              >
+                                {isExpanded ? '결과 닫기' : '궁합 결과 보기'}
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteCompatibility(row.id)}
@@ -541,6 +606,8 @@ export default function AdminPage() {
                               </button>
                             </div>
                           </div>
+
+                          <p className="text-xs text-[#d4cfc5] mb-3">“{row.headline}”</p>
 
                           <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
                             <div className="rounded-lg bg-[rgba(255,255,255,0.025)] border border-[#262632] p-3">
@@ -571,6 +638,46 @@ export default function AdminPage() {
                               </div>
                             </div>
                           </div>
+
+                          {isExpanded && detailReport && (
+                            <div className="mt-4 pt-4 border-t border-[#242430] space-y-3 text-xs">
+                              <p className="text-[#c8c3b8] leading-6">{detailReport.summary}</p>
+
+                              <div className="grid sm:grid-cols-3 gap-2.5">
+                                {[
+                                  detailReport.sections.group,
+                                  detailReport.sections.animal,
+                                  detailReport.sections.element,
+                                ].map((sec) => (
+                                  <div
+                                    key={sec.title}
+                                    className="rounded-lg bg-[rgba(255,255,255,0.02)] border border-[#262632] p-3 space-y-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <span className="text-[#e8d5a0] font-semibold">
+                                        {sec.title.split(' · ')[0]}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-[rgba(201,168,76,0.12)] text-[#c9a84c]">
+                                        {sec.badge}
+                                      </span>
+                                    </div>
+                                    <p className="text-[#b8b2a6] leading-5">{sec.description}</p>
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="rounded-lg bg-[rgba(201,168,76,0.05)] border border-[rgba(201,168,76,0.2)] p-3.5">
+                                <div className="text-[#c9a84c] font-semibold mb-1.5">
+                                  ✦ 서로를 배려하는 실전 소통 가이드
+                                </div>
+                                <ul className="space-y-1 text-[#d4cfc5] leading-5 list-disc list-inside">
+                                  {detailReport.tips.map((tip) => (
+                                    <li key={tip}>{tip}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+                          )}
                         </li>
                       );
                     })}
